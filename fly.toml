@@ -1,0 +1,35 @@
+# fly.toml app configuration file generated for json-store-api on 2026-05-17T13:31:29+03:00
+#
+# See https://fly.io/docs/reference/configuration/ for information about how to use this file.
+#
+
+app = 'json-store-api'
+primary_region = 'iad'
+
+[build]
+  dockerfile = 'Dockerfile'
+
+[env]
+  PORT = '8080'
+  SHARED_JSON_DIR = '/app/shared-json-store'
+
+[[mounts]]
+  source = 'json_store_volume'
+  destination = '/app/shared-json-store'
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[http_service.checks]]
+  path = '/health'
+  interval = '30s'
+  timeout = '5s'
+
+[[vm]]
+  cpu_kind = 'shared'
+  cpus = 1
+  memory_mb = 256
