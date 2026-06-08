@@ -12,6 +12,7 @@ const API_KEY = String(process.env.ACCESS_API_KEY || '').trim();
 const ADMIN_API_KEY = String(process.env.ADMIN_API_KEY || '').trim();
 const SHARED_JSON_DIR = path.resolve(process.env.SHARED_JSON_DIR || path.join(__dirname, '..', 'shared-json-store'));
 const LEGACY_STORE_PATH = path.join(SHARED_JSON_DIR, 'shared-translations.json');
+const DEVICES_STORE_PATH = path.join(SHARED_JSON_DIR, 'devices.json');
 
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
@@ -122,6 +123,8 @@ function getSharedTranslationMetadata(file) {
   const content = file.content && typeof file.content === 'object' && !Array.isArray(file.content)
     ? file.content
     : {};
+  const devicesMap = readDevicesStore();
+  const lastSeenFromDevices = (devicesMap && devicesMap[file.ownerKey] && devicesMap[file.ownerKey].lastSeen) || file.lastSeen || '';
   return {
     ownerKey: file.ownerKey,
     deviceId: file.deviceId || '',
@@ -132,8 +135,45 @@ function getSharedTranslationMetadata(file) {
     locked: Boolean(file.locked),
     createdAt: file.createdAt || '',
     updatedAt: file.updatedAt || '',
-    entries: Object.keys(content).length
+    entries: Object.keys(content).length,
+    lastSeen: lastSeenFromDevices
   };
+}
+
+function readDevicesStore() {
+  try {
+    if (!fs.existsSync(DEVICES_STORE_PATH)) return {};
+    const raw = fs.readFileSync(DEVICES_STORE_PATH, 'utf8');
+    return raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    console.error('Failed to read devices store:', err);
+    return {};
+  }
+}
+
+function writeDevicesStore(map) {
+  try {
+    ensureSharedJsonDir();
+    fs.writeFileSync(DEVICES_STORE_PATH, JSON.stringify(map || {}, null, 2), 'utf8');
+    return true;
+  } catch (err) {
+    console.error('Failed to write devices store:', err);
+    return false;
+  }
+}
+
+function updateDeviceLastSeen(ownerKey, deviceId, lastSeen) {
+  try {
+    const map = readDevicesStore() || {};
+    map[ownerKey] = map[ownerKey] || {};
+    map[ownerKey].deviceId = deviceId || map[ownerKey].deviceId || '';
+    map[ownerKey].lastSeen = lastSeen || new Date().toISOString();
+    writeDevicesStore(map);
+    return true;
+  } catch (err) {
+    console.error('Failed to update device lastSeen:', err);
+    return false;
+  }
 }
 
 function migrateLegacyStoreIfNeeded() {
@@ -270,6 +310,26 @@ app.post('/device/register', requireApiKey, (req, res) => {
     ownerKey,
     file: getSharedTranslationMetadata(file)
   });
+});
+
+// Lightweight heartbeat to record lastSeen for a device/ownerKey without rewriting whole files
+app.post('/device/heartbeat', requireApiKey, (req, res) => {
+  try {
+    const deviceId = String(req.body?.deviceId || getRequestDeviceId(req) || '').trim();
+    const ownerKey = String(req.body?.ownerKey || req.body?.owner || '').trim();
+    const lastSeen = String(req.body?.lastSeen || new Date().toISOString()).trim();
+
+    if (!deviceId || !ownerKey) {
+      return res.status(400).json({ success: false, error: 'deviceId and ownerKey are required' });
+    }
+
+    updateDeviceLastSeen(ownerKey, deviceId, lastSeen);
+
+    return res.json({ success: true, ownerKey, lastSeen });
+  } catch (err) {
+    console.error('Heartbeat failed:', err);
+    return res.status(500).json({ success: false, error: String(err.message || err) });
+  }
 });
 
 app.get('/admin/files', requireApiKey, requireAdminKey, (_req, res) => {
