@@ -9,6 +9,7 @@ const app = express();
 
 const PORT = Number(process.env.PORT || 5086);
 const API_KEY = String(process.env.ACCESS_API_KEY || '').trim();
+const TOKEN_API_URL = process.env.TOKEN_API_URL || 'http://localhost:4000';
 const ADMIN_API_KEY = String(process.env.ADMIN_API_KEY || '').trim();
 const SHARED_JSON_DIR = path.resolve(process.env.SHARED_JSON_DIR || path.join(__dirname, '..', 'shared-json-store'));
 const LEGACY_STORE_PATH = path.join(SHARED_JSON_DIR, 'shared-translations.json');
@@ -209,15 +210,43 @@ function migrateLegacyStoreIfNeeded() {
   }
 }
 
-function requireApiKey(req, res, next) {
-  if (!API_KEY) {
-    return res.status(500).json({ success: false, error: 'API key is not configured' });
+async function requireApiKey(req, res, next) {
+  const token = req.header('X-Access-Token') || req.header('X-Api-Key') || (req.header('Authorization') ? req.header('Authorization').replace(/^Bearer\s+/i, '') : '');
+  const deviceId = req.header('X-Device-Id') || req.body?.deviceId || req.query?.deviceId;
+  const username = req.header('X-Username') || req.body?.username || req.query?.username;
+
+  if (API_KEY && token === API_KEY) {
+    return next();
   }
-  const providedKey = String(req.header('X-Api-Key') || '').trim();
-  if (providedKey !== API_KEY) {
-    return res.status(401).json({ success: false, error: 'Unauthorized' });
+
+  if (!token) {
+    return res.status(401).json({ success: false, error: 'Access token is required' });
   }
-  return next();
+  if (!deviceId) {
+    return res.status(400).json({ success: false, error: 'Device ID is required' });
+  }
+
+  try {
+    const fetchResponse = await fetch(`${TOKEN_API_URL.replace(/\/$/, '')}/verify-token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, deviceId, username })
+    });
+
+    const data = await fetchResponse.json().catch(() => ({}));
+    if (!fetchResponse.ok || !data.success) {
+      return res.status(fetchResponse.status === 200 ? 403 : fetchResponse.status).json({
+        success: false,
+        error: data.error || 'Token verification failed'
+      });
+    }
+
+    req.tokenDetails = data;
+    return next();
+  } catch (error) {
+    console.error('Failed to contact token-api for validation:', error);
+    return res.status(502).json({ success: false, error: 'Token validation service unavailable' });
+  }
 }
 
 function requireAdminKey(req, res, next) {

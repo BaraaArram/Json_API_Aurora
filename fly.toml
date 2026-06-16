@@ -12,6 +12,7 @@ primary_region = 'iad'
 [env]
   PORT = '8080'
   SHARED_JSON_DIR = '/app/shared-json-store'
+  TOKEN_API_URL = 'https://token-api-mellowed-skylark.fly.dev'
 
 [[mounts]]
   source = 'json_store_volume'

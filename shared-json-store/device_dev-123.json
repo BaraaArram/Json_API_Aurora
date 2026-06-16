@@ -1,0 +1,14 @@
+{
+  "ownerKey": "device:dev-123",
+  "deviceId": "",
+  "username": "",
+  "ownerEmail": "",
+  "displayName": "",
+  "fileName": "translations.json",
+  "content": {
+    "?????": "Hello"
+  },
+  "locked": false,
+  "createdAt": "2026-06-16T05:50:21.363Z",
+  "updatedAt": "2026-06-16T05:50:21.363Z"
+}
